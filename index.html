@@ -49,6 +49,13 @@
       <h2 id="tutorTitle" class="tutor-title">歩く</h2>
       <p id="tutorText" class="tutor-text"></p>
       <p id="tutorKeys" class="tutor-keys"></p>
+      <div id="tutorCries" class="tutor-cries" hidden>
+        <label for="tutorCryWin">勝利宣言（倒したとき）</label>
+        <input id="tutorCryWin" type="text" maxlength="40" autocomplete="off">
+        <label for="tutorCryDeath">断末魔（散ったとき）</label>
+        <input id="tutorCryDeath" type="text" maxlength="40" autocomplete="off">
+        <button id="tutorCryTest" type="button" class="link">声で試す</button>
+      </div>
       <div class="tutor-bar"><i id="tutorBar"></i></div>
       <div class="tutor-actions">
         <button id="tutorGo" type="button" class="join small" hidden>戦場へ入る</button>
@@ -125,7 +132,7 @@
       </header>
 
       <div id="welcome" class="welcome" hidden>
-        <p><b>はじめての方へ</b>　まず実演で魔法の仕組みを見て、そのあと自分で試そう。</p>
+        <p><b>はじめての方へ</b>　まず実演で魔法の仕組みを見て、そのあと自分で術を組んで、名前を付けて試そう。名を付けた術は、放つたびに叫ぶ。</p>
         <button id="demoStart" type="button" class="join small">見て学ぶ</button>
         <button id="tutorStart" type="button" class="join small ghost">操作して学ぶ</button>
       </div>
@@ -160,6 +167,7 @@
         <button id="demoLink" type="button" class="link">見て学ぶ</button>
         <button id="tutorLink" type="button" class="link">手ほどき</button>
         <button id="settingsBtn" type="button" class="link">設定（声・音・画面）</button>
+        <a class="link" href="privacy.html" target="_blank" rel="noopener">プライバシー</a>
       </nav>
       <p class="note">まず術式台の作例から1つ選び、修練場で試す。戦場で相手の術を観察し、戻って組み替える。</p>
     </section>
@@ -167,15 +175,27 @@
     <div class="side">
       <section class="sheet spells" aria-label="術と叫び">
         <div class="spells-head">
-          <h2>術</h2>
-          <button id="openForge" type="button" class="join small">術式台を開く</button>
+          <h2>あなたの術</h2>
+          <button id="openForge" type="button" class="join small">術式台で組む</button>
         </div>
+        <p class="spells-lede">組む・名を付ける・試す・戦う・組み直す。術を作ることが、この戦いの本体。</p>
         <ol id="loadout" class="loadout"></ol>
-        <div class="cries">
-          <label for="cryWin">勝利宣言 <small>倒したときに叫ぶ</small></label>
-          <input id="cryWin" type="text" maxlength="40" autocomplete="off">
-          <label for="cryDeath">断末魔 <small>散ったときに叫ぶ</small></label>
-          <input id="cryDeath" type="text" maxlength="40" autocomplete="off">
+        <p id="loadoutHint" class="loadout-hint"></p>
+        <div class="oath" aria-label="口上">
+          <h3>口上 <small>声に出して叫ぶ</small></h3>
+          <div id="oathMode" class="seg" role="radiogroup" aria-label="声">
+            <button type="button" role="radio" data-k="off">声なし</button>
+            <button type="button" role="radio" data-k="name">技名だけ</button>
+            <button type="button" role="radio" data-k="all">技名と叫び</button>
+          </div>
+          <div class="oath-row">
+            <label for="cryWin"><span class="oath-tag win">勝</span>勝利宣言 <small>倒したときに叫ぶ</small></label>
+            <input id="cryWin" type="text" maxlength="40" autocomplete="off">
+          </div>
+          <div class="oath-row">
+            <label for="cryDeath"><span class="oath-tag lose">散</span>断末魔 <small>散ったときに叫ぶ</small></label>
+            <input id="cryDeath" type="text" maxlength="40" autocomplete="off">
+          </div>
           <button id="cryTest" type="button" class="link">声で試す</button>
         </div>
       </section>
@@ -208,6 +228,13 @@
       <h2 id="deathTitle" class="death-title">散った</h2>
       <p id="deathBy" class="death-by"></p>
       <p id="deathCry" class="death-cry"></p>
+      <div class="death-oath">
+        <p class="death-oath-head">次の口上 <small>書き換えて、もう一度入れる</small></p>
+        <label for="deathCryInput">断末魔</label>
+        <input id="deathCryInput" type="text" maxlength="40" autocomplete="off">
+        <label for="deathWinInput">勝利宣言</label>
+        <input id="deathWinInput" type="text" maxlength="40" autocomplete="off">
+      </div>
       <dl class="death-stats">
         <div><dt>最高魔素</dt><dd id="dScore">0</dd></div>
         <div><dt>最高順位</dt><dd id="dPlace">–</dd></div>
@@ -222,7 +249,7 @@
       <div class="death-actions">
         <button id="rematchBtn" class="join" type="button" hidden>演算の間に再び挑む</button>
         <button id="againBtn" class="join" type="button">もう一度入る <small>Space</small></button>
-        <button id="deathForge" class="link" type="button">術式を組み直す</button>
+        <button id="deathForge" class="join ghost" type="button">術式を組み直す</button>
         <button id="lobbyBtn" class="link" type="button">ロビーへ</button>
       </div>
     </section>
@@ -234,11 +261,19 @@
       <header class="forge-head">
         <div>
           <h2 id="forgeTitle">術式台</h2>
-          <p>作例を選ぶ → 器と原理の点を変える → 段をつなぐ → 修練場で試す。決定すると選んだ枠に保存され、1〜4で持ち替えて放てる。</p>
+          <p>作例を選ぶ → 器と原理の点を変える → 段をつなぐ → 技名を付ける → 修練場で試す。決定すると選んだ枠に保存され、1〜4で持ち替えて放てる。</p>
         </div>
         <button id="forgeClose" type="button" class="join small">決定 <small>Esc</small></button>
       </header>
       <div id="forgeSlots" class="forge-slots" role="tablist" aria-label="術の枠"></div>
+      <div class="name-card">
+        <label for="fName" class="fname-lab">技名を付ける <small>付けると、放つたびに声に出して叫ぶ</small></label>
+        <div class="name-line">
+          <input id="fName" type="text" maxlength="20" placeholder="（自動）" autocomplete="off">
+          <button id="fNameTry" type="button" class="link">声で試す</button>
+        </div>
+        <p id="fNameNote" class="set-note"></p>
+      </div>
       <section class="prima-template-start">
         <h3>作例から作る</h3>
         <p>作例は完成した術のテンプレート。選ぶと今の枠だけに読み込み、自由に改造できる。</p>
@@ -287,8 +322,6 @@
         <aside class="forge-result">
           <canvas id="forgePreview" width="340" height="180" aria-label="術の動きの見本"></canvas>
           <p class="set-note">動きの模式図。実際の威力・射程・相性は修練場で確かめる。</p>
-          <label for="fName" class="fname-lab">名前 <small>空欄なら原理と器の名前。付けると放つときに唱える</small></label>
-          <input id="fName" type="text" maxlength="20" placeholder="（自動）" autocomplete="off">
           <h3 id="fResName" class="res-name">魔弾針</h3>
           <p id="fSummary" class="res-summary"></p>
           <p id="fResBase" class="res-base"></p>
@@ -333,6 +366,8 @@
       <h3>術の放ち方</h3>
       <p>PCはWASDで移動、マウスで照準、左クリックで詠唱。1〜4か下の枠で術を持ち替える。スマホは左側で移動、右側で照準と詠唱。押し続けると連続して放つ。</p>
       <table class="how-keys"><tbody id="howKeys"></tbody></table>
+      <h3>名を付けて、叫ぶ</h3>
+      <p>術式台で術に技名を付けると、放つたびにその名を叫ぶ。倒したときの勝利宣言と、散るときの断末魔もロビーで決められる。声は V か設定で切り替える。</p>
       <h3>魔素から魔法が生まれる</h3>
       <div id="howWorld" class="prima-world-guide"></div>
       <h3>六原理の役割</h3>
@@ -394,6 +429,7 @@
       <div class="set-group">
         <label class="set-check"><input id="setBloom" type="checkbox"> 光のにじみ <small>術の光がまわりへにじむ。重いときは切る</small></label>
       </div>
+      <p class="set-note set-credit">© Syna☆Verse · Music: Suno · Art: Gemini · Fonts: Zen Old Mincho, Zen Kaku Gothic New (SIL OFL)</p>
       <button id="setClose" class="join" type="button">閉じる <small>Esc</small></button>
     </section>
   </div>
@@ -404,5 +440,7 @@
   <script src="sim.js"></script>
   <script src="lang.js"></script>
   <script src="game.js"></script>
+  <!-- Cloudflare Web Analytics（来訪の数だけを数える。クッキーなし） -->
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "37ec800b0af04555a6522bc358af40dc"}'></script>
 </body>
 </html>

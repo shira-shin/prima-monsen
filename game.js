@@ -113,6 +113,19 @@ const profile = loadProfile();
 function saveProfile() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(profile)); } catch { /* 無視 */ }
 }
+// 匿名の計測：来訪・入場・手ほどき・散った回数を数えるだけ。名前・術・端末の識別子は送らない（公開版とitch.ioだけ。仕様は docs/PRIVACY.md）
+const SEEN_KEY = 'prima-seen';
+const STATS_URL = 'https://synaverse-prima.synaverse.workers.dev/e';
+function track(name) {
+  try {
+    const host = location.hostname;
+    if (!/(^|\.)(workers\.dev|itch\.zone)$/.test(host) || !navigator.sendBeacon) return;
+    const src = (new URLSearchParams(location.search).get('utm_content') || (/itch\.zone$/.test(host) ? 'itch' : '')).slice(0, 40);
+    navigator.sendBeacon(STATS_URL, JSON.stringify({ n: name, r: readKey(SEEN_KEY) ? 1 : 0, l: LANG, s: src }));
+  } catch { /* 数えそこねても遊びには関係ない */ }
+}
+track('open');
+try { localStorage.setItem(SEEN_KEY, '1'); } catch { /* 無視 */ }
 
 // ═══ 02. 画面とカメラ ═══════════════════════════════════════════
 const canvas = $('stage'), ctx = canvas.getContext('2d');
@@ -581,7 +594,7 @@ function say(u, text, kind = 'cry', x, y) {
   if (!text) return;
   const id = u ? u.id : 0;
   for (let i = bubbles.length - 1; i >= 0; i--) if (id && bubbles[i].id === id) bubbles.splice(i, 1);
-  bubbles.push({ id, text, kind, x: x ?? u.x, y: y ?? u.y, r: u ? u.r : 18, t: 0, life: kind === 'chant' ? 1.4 : 3, ink: u ? u.ink : 'yellow' });
+  bubbles.push({ id, text, kind, x: x ?? u.x, y: y ?? u.y, r: u ? u.r : 18, t: 0, life: kind === 'name' ? 1.7 : kind === 'chant' ? 1.4 : 3, ink: u ? u.ink : 'yellow' });
   if (bubbles.length > 24) bubbles.shift();
 }
 
@@ -608,10 +621,10 @@ function consumeEvents() {
           chantPad(u.id, S.lookOf(r, 0), e.t, 1);
           if (rayCast) chargeWhine(e.t, 1);
           if (e.named) speak(`${e.name}！`, 'spell');
-          if (big) say(u, `${e.name}！`, 'chant');
+          if (big) say(u, `${e.name}！`, e.named ? 'name' : 'chant');
         } else if (big) {
           withPan(u.x, () => { chantPad(u.id, S.lookOf(r, 0), e.t, 0.35 * vol(u.x, u.y)); if (rayCast) chargeWhine(e.t, 0.35 * vol(u.x, u.y)); });
-          if (Math.random() < 0.6) say(u, `${e.name}！`, 'chant');
+          if (Math.random() < 0.6) say(u, `${e.name}！`, e.named ? 'name' : 'chant');
         }
         break;
       }
@@ -1744,10 +1757,13 @@ function chargeWhine(dur, vol) {
 const BGM = {
   lobby: ['assets/bgm/waiting.mp3', 'assets/bgm/opening.mp3'],
   play: ['assets/bgm/battle.mp3', 'assets/bgm/battle-2.mp3', 'assets/bgm/battle-3.mp3', 'assets/bgm/battle-4.mp3',
-    'assets/bgm/battle-5.mp3', 'assets/bgm/battle-6.mp3', 'assets/bgm/battle-7.mp3', 'assets/bgm/battle-8.mp3', 'assets/bgm/battle-9.mp3', 'assets/bgm/battle-10.mp3']
+    'assets/bgm/battle-5.mp3', 'assets/bgm/battle-6.mp3', 'assets/bgm/battle-7.mp3', 'assets/bgm/battle-8.mp3', 'assets/bgm/battle-9.mp3', 'assets/bgm/battle-10.mp3'],
+  // 演算の間（スペシャルステージ）専用。ここにいる間だけ流れ、曲替え（B）では変わらない
+  boss: ['assets/bgm/boss.mp3']
 };
 const bgmEls = [$('bgm'), document.createElement('audio')];
-const bgm = { cur: 0, set: null, src: '' };
+// wait：曲を始めるまでの無音（入場演出の間）、hush：演算体を倒したあと音楽を引く
+const bgm = { cur: 0, set: null, src: '', wait: 0, hush: false };
 for (const el of bgmEls) {
   el.preload = 'none'; el.volume = 0;
   el.addEventListener('ended', () => { if (el === bgmEls[bgm.cur] && bgm.set) startTrack(bgm.set); });
@@ -1759,34 +1775,40 @@ function pickTrack(set) {
   const pool = rest.length ? rest : list;
   return pool[Math.floor(Math.random() * pool.length)];
 }
-function startTrack(set) {
+function playEl(el) { const p = el.play(); if (p && p.catch) p.catch(() => { /* 自動再生が止められたら次の操作で */ }); }
+// wait 秒の無音のあとに始める（入場演出で一拍おくため）。ボス曲は「前回の曲」に数えない
+function startTrack(set, wait = 0) {
   const src = pickTrack(set);
-  profile.lastTrack = src; saveProfile();
+  if (set !== 'boss') { profile.lastTrack = src; saveProfile(); }
   bgm.cur ^= 1;
   const el = bgmEls[bgm.cur];
   el.src = src; el.volume = 0; el.loop = false;
-  bgm.set = set; bgm.src = src;
-  const p = el.play();
-  if (p && p.catch) p.catch(() => { /* 自動再生が止められたら次の操作で */ });
+  bgm.set = set; bgm.src = src; bgm.wait = wait; bgm.hush = false;
+  if (wait <= 0) playEl(el);
 }
 function playBgm() {
   if (!audio.ctx) return;
   if (!profile.bgm) { for (const el of bgmEls) el.pause(); bgm.set = null; return; }
-  const want = mode === 'lobby' ? 'lobby' : 'play';
-  if (bgm.set !== want) startTrack(want);
-  else if (bgmEls[bgm.cur].paused) { const p = bgmEls[bgm.cur].play(); if (p && p.catch) p.catch(() => {}); }
+  const want = mode === 'lobby' ? 'lobby' : world.room.special ? 'boss' : 'play';
+  if (bgm.set !== want) startTrack(want, want === 'boss' ? BOSS_INTRO.hush : 0);
+  else if (bgmEls[bgm.cur].paused && bgm.wait <= 0) playEl(bgmEls[bgm.cur]);
 }
 function nextTrack() {
-  if (!audio.ctx || !profile.bgm) return;
+  if (!audio.ctx || !profile.bgm || bgm.set === 'boss') return;
   startTrack(bgm.set || (mode === 'lobby' ? 'lobby' : 'play'));
   toast(L('曲を変えた'), '');
 }
 function updateBgm(dt) {
-  const cur = bgmEls[bgm.cur], old = bgmEls[bgm.cur ^ 1], dm = bgmDuckMul(), want = bgm.set ? bgmTarget() * dm : 0;
+  const cur = bgmEls[bgm.cur], old = bgmEls[bgm.cur ^ 1], dm = bgmDuckMul();
+  // 観測されてから演算の間へ引き込まれるまで・倒したあとは、音楽を静かに引く
+  const quiet = specialT > 0 || bgm.hush ? 0 : 1;
+  const want = bgm.set ? bgmTarget() * dm * quiet : 0;
+  if (bgm.wait > 0) { bgm.wait -= dt; if (bgm.wait <= 0) playEl(cur); }
   // 静けさの間は音楽もすぐに引く（戻るときはゆっくり）
   if (dm < 1 && !cur.paused && cur.volume > want) cur.volume = Math.max(want, cur.volume - dt * 3);
-  // 2秒ほどでなめらかに寄せる。古い曲は3秒ほどで消える
-  if (!cur.paused) cur.volume = Math.max(0, Math.min(1, cur.volume + Math.max(-dt * 0.5, Math.min(dt * 0.5, want - cur.volume))));
+  // 2秒ほどでなめらかに寄せる（ボス曲は静寂から2秒近くかけて立ち上げる）。古い曲は3秒ほどで消える
+  const rate = bgm.set === 'boss' && want > cur.volume ? 0.14 : 0.5;
+  if (!cur.paused) cur.volume = Math.max(0, Math.min(1, cur.volume + Math.max(-dt * 0.5, Math.min(dt * rate, want - cur.volume))));
   if (!old.paused) { old.volume = Math.max(0, old.volume - dt * 0.33); if (old.volume <= 0.002) old.pause(); }
   // 曲の終わりの3秒前から次の曲へ重ねる
   if (bgm.set && !cur.paused && cur.duration > 10 && cur.currentTime > cur.duration - 3) startTrack(bgm.set);
@@ -4006,16 +4028,17 @@ function drawText(t) {
 function drawBubble(b) {
   const f = b.t / b.life, a = f < 0.08 ? f / 0.08 : f > 0.8 ? (1 - f) / 0.2 : 1;
   const s = b.r / 18, zc = Math.max(0.7, cam.z);
-  const size = (b.kind === 'chant' ? 13 : 15) / zc;
+  const named = b.kind === 'name', plain = b.kind === 'chant' || named;
+  const size = (named ? 22 : b.kind === 'chant' ? 13 : 15) / zc;
   const y = b.y + b.r * 0.35 - 62 * s - 34 / zc - (b.kind === 'death' ? -40 * s : 0) - f * (b.kind === 'death' ? 30 : 6);
   ctx.save();
   ctx.globalAlpha = a;
-  ctx.font = `${b.kind === 'chant' ? 700 : 900} ${size}px ${b.kind === 'chant' ? "'Zen Old Mincho', serif" : "'Zen Kaku Gothic New', sans-serif"}`;
+  ctx.font = `${b.kind === 'chant' ? 700 : 900} ${size}px ${plain ? "'Zen Old Mincho', serif" : "'Zen Kaku Gothic New', sans-serif"}`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const text = b.text.length > 24 ? b.text.slice(0, 23) + '…' : b.text;
   const w = ctx.measureText(text).width + 18 / zc, h = size + 12 / zc;
   const edge = b.kind === 'win' ? hex('yellow') : b.kind === 'death' ? hex('pink') : hex(b.ink);
-  if (b.kind !== 'chant') {
+  if (!plain) {
     ctx.fillStyle = 'rgba(12,10,17,.9)';
     ctx.fillRect(b.x - w / 2, y - h / 2, w, h);
     ctx.strokeStyle = edge; ctx.lineWidth = 1.5 / zc;
@@ -4023,8 +4046,10 @@ function drawBubble(b) {
     ctx.beginPath(); ctx.moveTo(b.x - 5 / zc, y + h / 2); ctx.lineTo(b.x, y + h / 2 + 7 / zc); ctx.lineTo(b.x + 5 / zc, y + h / 2); ctx.fillStyle = edge; ctx.fill();
     ctx.fillStyle = '#fffaf0';
   } else {
+    // 技名：自分の色で光る大きな字。声に出して叫ぶ名前だと一目で分かるように
+    if (named) { ctx.shadowColor = hex(b.ink); ctx.shadowBlur = 14 / zc; ctx.fillStyle = '#fffaf0'; }
     ctx.lineWidth = 3.5 / zc; ctx.strokeStyle = 'rgba(6,5,9,.85)'; ctx.strokeText(text, b.x, y);
-    ctx.fillStyle = rgba(edge, 0.95);
+    if (!named) ctx.fillStyle = rgba(edge, 0.95);
   }
   ctx.fillText(text, b.x, y);
   ctx.restore();
@@ -4047,6 +4072,33 @@ function drawEdge(L, T, R, B) {
   ctx.beginPath(); ctx.arc(0, 0, Rw - 12, 0, TAU); ctx.stroke();
   ctx.restore();
 }
+// 演算の間の入場演出：真っ暗な画面が晴れていき、演算体の名が静かに浮かんで消える（祝わない・うるさくしない）
+function drawBossIntro() {
+  const I = BOSS_INTRO, u = I.dur - bossIntroT, b = D.bosses[world.stage || 0];
+  const ramp = (a, z) => Math.max(0, Math.min(1, (u - a) / (z - a)));
+  const cover = 1 - ramp(0.4, I.cover);
+  ctx.save();
+  if (cover > 0.002) { ctx.fillStyle = `rgba(2,1,4,${cover * cover * (3 - 2 * cover)})`; ctx.fillRect(0, 0, vw, vh); }
+  const [a, b2, c, d] = I.title, alpha = ramp(a, b2) * (1 - ramp(c, d));
+  if (alpha > 0.003 && b) {
+    const cx = vw / 2, cy = vh * 0.4, s = Math.min(1, vw / 700);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 18;
+    ctx.fillStyle = rgba(BONE, 0.62); ctx.font = `500 ${Math.round(15 * s + 3)}px 'Zen Kaku Gothic New', sans-serif`;
+    ctx.fillText(world.room.name, cx, cy - 46 * s);
+    ctx.fillStyle = rgba(BONE, 0.95); ctx.font = `700 ${Math.round(46 * s + 6)}px 'Zen Old Mincho', serif`;
+    ctx.fillText(b.name, cx, cy + 10 * s);
+    ctx.shadowBlur = 0;
+    // 細い線が左右へ伸びる。紅は結界の縁の色
+    const w = Math.min(vw * 0.5, 340) * ramp(a, c - 0.3);
+    ctx.strokeStyle = rgba('#a3202f', 0.8); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx - w / 2, cy + 34 * s); ctx.lineTo(cx + w / 2, cy + 34 * s); ctx.stroke();
+    ctx.fillStyle = rgba(BONE, 0.7); ctx.font = `500 ${Math.round(17 * s + 3)}px 'Zen Old Mincho', serif`;
+    ctx.fillText(b.title, cx, cy + 66 * s);
+  }
+  ctx.restore();
+}
 // 画面の縁：暗く落とし、体力が減ると薔薇色に染まる。照準も描く
 function drawScreenOverlay() {
   if (!LOW) drawAsh();
@@ -4066,6 +4118,7 @@ function drawScreenOverlay() {
     ctx.fillRect(0, 0, vw, vh);
     ctx.globalCompositeOperation = 'source-over';
   }
+  if (bossIntroT > 0 && world.room.special) drawBossIntro();
   const me = world && S.hero(world);
   if (mode !== 'play' || !me || !me.alive) return;
   const low = 1 - me.hp / me.maxHp, outside = hyp(me.x, me.y) > world.R;
@@ -4174,7 +4227,7 @@ function updateHud(dt) {
       const r = me.spells[i];
       const glyphs = r.stages.map((st, j) => D.craft.vessels[st.vessel].glyph + (j < r.stages.length - 1 ? D.craft.thens[st.then].glyph : '')).join('') + (r.link ? '∿' : '');
       return `<button type="button" class="slot${heroSlot === i ? ' on' : ''}${me.mp < f.cost ? ' dry' : ''}${f.misfire ? ' risky' : ''}" data-i="${i}" style="--c:${f.color}" title="${escapeHtml(f.result.desc)}">`
-        + `<i class="key">${i + 1}</i><b class="nm">${escapeHtml(f.name)}</b>`
+        + `<i class="key">${i + 1}</i><b class="nm">${escapeHtml(f.name)}</b>${r.customName ? `<i class="shout" title="${escapeHtml(L('技名を叫ぶ'))}">${L('叫')}</i>` : ''}`
         + `<span class="meta"><span>${glyphs}</span><span>${L('魔力 {0}', f.cost)}</span><span class="${f.misfire ? 'warn' : ''}">${L('容量 {0}/{1}', f.parts, f.cap)}${f.misfire ? L('・暴発 {0}%', Math.round(f.misfire * 100)) : ''}</span></span>`
         + `<span class="chant"></span></button>`;
     }).join('');
@@ -4295,11 +4348,19 @@ function buildLobby() {
   $('loadout').addEventListener('click', e => { const b = e.target.closest('[data-i]'); openForge(b ? Number(b.dataset.i) : 0); });
   $('openForge').addEventListener('click', () => openForge(0));
   $('deathForge').addEventListener('click', () => openForge(0));
-  for (const [id, key] of [['cryWin', 'win'], ['cryDeath', 'death']]) {
+  // 口上：ロビー・散った画面・手ほどきの入力欄は同じ保存を指す
+  for (const [key, ids] of Object.entries(CRY_INPUTS)) for (const id of ids) {
     $(id).value = profile.cries[key];
-    $(id).addEventListener('input', () => { profile.cries[key] = $(id).value.slice(0, 40); saveProfile(); });
+    $(id).addEventListener('input', () => { profile.cries[key] = $(id).value.slice(0, 40); saveProfile(); syncCries(id); });
   }
-  $('cryTest').addEventListener('click', () => { unlockAudio(); speak(profile.cries.win, 'win'); speakLater(profile.cries.death, 'death', 2.4); });
+  $('cryTest').addEventListener('click', testCries);
+  $('tutorCryTest').addEventListener('click', testCries);
+  $('oathMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setVoiceMode(b.dataset.k); });
+  $('fNameTry').addEventListener('click', () => {
+    unlockAudio();
+    const r = cur();
+    speak(`${r.customName || S.spellName(S.normRecipe(r))}${L('！')}`, 'test');
+  });
   $('againBtn').addEventListener('click', () => join());
   $('rematchBtn').addEventListener('click', () => join('special'));
   $('lobbyBtn').addEventListener('click', toLobby);
@@ -4324,6 +4385,14 @@ function buildLobby() {
   syncSoundButtons();
   syncLobby();
 }
+const CRY_INPUTS = { win: ['cryWin', 'deathWinInput', 'tutorCryWin'], death: ['cryDeath', 'deathCryInput', 'tutorCryDeath'] };
+// 勝利宣言と断末魔を声で試す。手ほどきの口上の段はこれで達成になる
+function testCries() {
+  unlockAudio();
+  speak(profile.cries.win, 'win'); speakLater(profile.cries.death, 'death', 2.4);
+  if (tutor.on && tutor.s) tutor.s.cried = true;
+}
+function syncCries(from) { for (const [k, ids] of Object.entries(CRY_INPUTS)) for (const id of ids) if (id !== from) $(id).value = profile.cries[k]; }
 function syncWelcome() { $('welcome').hidden = !!profile.tutorial; }
 function syncSoundButtons() {
   $('sfxBtn').classList.toggle('off', !profile.sfx);
@@ -4332,6 +4401,7 @@ function syncSoundButtons() {
   $('voiceBtn').classList.toggle('name', profile.voiceMode === 'name');
   $('voiceBtn').textContent = profile.voiceMode === 'name' ? L('技') : L('声');
   $('voiceBtn').title = L('声：{0}（V で切り替え）', VOICE_LABEL[profile.voiceMode]);
+  for (const b of $('oathMode').children) b.setAttribute('aria-checked', b.dataset.k === profile.voiceMode);
 }
 // 設定：声（なし／技名だけ／技名と叫び）・声の種類・音量・光のにじみ
 function buildSettings() {
@@ -4423,8 +4493,14 @@ function syncCareer() {
 function syncLoadout() {
   $('loadout').innerHTML = profile.spells.map((r, i) => {
     const f = S.spellInfo(null, r);
-    return `<li><button type="button" data-i="${i}" style="--c:${f.color}"><i>${i + 1}</i><b>${escapeHtml(f.name)}</b><span>${L('容量 {0}・魔力 {1}', f.parts, f.cost)}</span></button></li>`;
+    const shout = r.customName ? `<em class="shout-on">${L('「{0}！」と叫ぶ', escapeHtml(r.customName))}</em>` : `<em class="shout-off">${L('名前なし：付けると叫ぶ')}</em>`;
+    return `<li><button type="button" data-i="${i}" class="${r.customName ? 'named' : ''}" style="--c:${f.color}"><i>${i + 1}</i><b>${escapeHtml(f.name)}</b><span>${L('容量 {0}・魔力 {1}', f.parts, f.cost)}</span>${shout}</button></li>`;
   }).join('');
+  const bare = profile.spells.filter(r => !r.customName).length;
+  $('loadoutHint').textContent = bare === 0 ? L('すべての術に技名がある。放つたびに叫ぶ。')
+    : bare === profile.spells.length ? L('枠をクリックして術式台を開き、技名を付けよう。名前を付けた術は、放つたびに叫ぶ。')
+    : L('あと{0}つの術に技名がない。名前を付けると叫ぶ。', bare);
+  $('loadoutHint').classList.toggle('todo', bare > 0);
 }
 
 // ─── 術式台 ───
@@ -4723,6 +4799,8 @@ function renderForge(soft = false) {
     return `<button type="button" class="chip plain" data-key="link" data-v="${v}" aria-pressed="${(v === 'hold') === r.link}"${blocked ? ' aria-disabled="true"' : ''} data-help="${escapeHtml(why)}" title="${escapeHtml(why)}"><span>${name}</span></button>`;
   }).join('');
   if (!soft || document.activeElement !== $('fName')) $('fName').value = r.customName;
+  $('fNameNote').textContent = r.customName ? L('放つと「{0}！」と叫ぶ。', r.customName) : L('いまは名前がない。付けると、放つたびにその名を叫ぶ。');
+  $('fNameNote').classList.toggle('todo', !r.customName);
   // 結果
   const f = S.spellInfo(null, r), res = f.result;
   $('fResName').textContent = f.name;
@@ -4837,9 +4915,12 @@ function join(roomKey) {
     // 演算の間：制御容量が育った状態で入り、ボスと向き合って始まる。魔力は少しずつ戻る
     me.level = 12; me.xp = S.xpFor(12); me.mp = S.maxMp(me); me.hp = me.maxHp; me.spawnShield = 1.5;
     me.x = -world.R * 0.5; me.y = 0; me.aim = 0; me.input.aim = 0;
-  }
+    me.spawnShield = BOSS_INTRO.dur;
+    bossIntroT = BOSS_INTRO.dur;
+  } else bossIntroT = 0;
   if (window.PRIMA_AUTO) window.PRIMA_AUTO.join(world, me);
   run = { startT: world.t, ended: false };
+  track(special ? 'special' : world.room.practice ? 'dojo' : 'play');
   mode = 'play';
   deathReady = false;
   barKey = ''; heroSlot = 0;
@@ -4854,19 +4935,25 @@ function join(roomKey) {
   $('hints').hidden = !showHints;
   if (showHints) $('hints').innerHTML = touchy()
     ? `<span>${L('左をなぞって歩く')}</span><span>${L('右をタッチして放つ')}</span><span>${L('下の枠で持ち替え')}</span>`
-    : `<span><kbd>${L('左クリック')}</kbd>${L('放つ')}</span><span><kbd>1〜4</kbd>${L('持ち替え')}</span><span><kbd>Space</kbd>${L('回避')}</span><span><kbd>Esc</kbd>${L('退出')}</span>`;
+    : `<span><kbd>${L('左クリック')}</kbd>${L('放つ')}</span><span><kbd>1〜4</kbd>${L('持ち替え')}</span><span><kbd>Space</kbd>${L('回避')}</span><span><kbd>V</kbd>${L('声（技名・叫び）')}</span><span><kbd>Esc</kbd>${L('退出')}</span>`;
   sfx('join');
   playBgm();
 }
 // ─── 手ほどき：修練場で実際に操作しながら1段ずつ進む ───
 // 実際に成立した術・命中・防御を条件に進める。操作しただけでは達成にならない
 const tutor = { on: false, i: 0, doneT: 0, s: null, rocks: null };
-const TUTOR = D.learning.tutorial.map(([title, text], i) => ({
-  title, text, keys: i === 6 ? [] : i >= 2 && i <= 5 ? [L('術式台を開く（T）'), L('「決定」ボタンで閉じる'), L('左クリックで撃つ')] : [L('マウスで狙う'), L('左クリック')],
-  touch: i === 6 ? [] : i >= 2 && i <= 5 ? [L('上の「術式台」ボタン'), L('「決定」ボタンで閉じる'), L('画面の右半分をタッチ')] : [L('画面の右半分をタッチ')],
-  last: i === 6,
+// 段：0〜5 は術を組む練習、6 は技名を付ける、7 は口上（勝利宣言・断末魔）を決める、最後は戦場へ
+const TUTOR_NAME = 6, TUTOR_CRY = 7;
+const TUTOR = D.learning.tutorial.map(([title, text], i, all) => ({
+  title, text,
+  keys: i === all.length - 1 || i === TUTOR_CRY ? [] : i === TUTOR_NAME ? [L('術式台を開く（T）'), L('「技名を付ける」に入力'), L('「決定」ボタンで閉じる'), L('左クリックで撃つ')]
+    : i >= 2 && i <= 5 ? [L('術式台を開く（T）'), L('「決定」ボタンで閉じる'), L('左クリックで撃つ')] : [L('マウスで狙う'), L('左クリック')],
+  touch: i === all.length - 1 || i === TUTOR_CRY ? [] : i === TUTOR_NAME ? [L('上の「術式台」ボタン'), L('「技名を付ける」に入力'), L('「決定」ボタンで閉じる'), L('画面の右半分をタッチ')]
+    : i >= 2 && i <= 5 ? [L('上の「術式台」ボタン'), L('「決定」ボタンで閉じる'), L('画面の右半分をタッチ')] : [L('画面の右半分をタッチ')],
+  last: i === all.length - 1,
   done: [s => s.casts >= 2 && s.dealt > 0, s => s.blocked > 0, s => s.forged && s.connected && s.dealt > 0,
-    s => s.forged && s.orbited, s => s.forged && s.divided && s.wall && s.wall.hp <= 0, s => s.forged && s.chained && s.dealt > 0][i]
+    s => s.forged && s.orbited, s => s.forged && s.divided && s.wall && s.wall.hp <= 0, s => s.forged && s.chained && s.dealt > 0,
+    s => s.named, s => s.cried][i]
 }));
 function startTutor() {
   endTutor(false); endDemo();
@@ -4875,12 +4962,15 @@ function startTutor() {
   tutor.rocks = world.rocks; world.rocks = [];
   $('toast').innerHTML = '';
   tutor.on = true; tutor.i = 0; tutor.doneT = 0;
+  track('tutorial_start');
   document.body.classList.add('prima-tutorial');
   prepareTutor(); renderTutor();
 }
 function prepareTutor() {
   const me = S.hero(world), i = tutor.i;
-  if (!me || i === 6) return;
+  if (!me) return;
+  // 口上の段と最後の段は人形も術も動かさない（直前の名付けた術をそのまま残す）
+  if (i >= TUTOR_CRY) { world.practiceFire = false; if (tutor.s) tutor.s.cried = false; return; }
   world.spells = []; world.wards = []; world.zones = []; world.decoys = [];
   world.practiceFire = i === 1;
   me.x = 0; me.y = 0; me.vx = me.vy = 0; me.casting = me.queue = null;
@@ -4900,7 +4990,8 @@ function prepareTutor() {
   me.spells = [recipe, D.presets.bolt.r, D.presets.burst.r, D.presets.stoneWall.r].map(r => S.normRecipe(r));
   selectSlot(0); barKey = '';
   tutor.s = { casts: 0, dealt0: me.dealt || 0, dealt: 0, blocked0: me.blocked || 0, blocked: 0,
-    forged: false, connected: false, orbited: false, divided: false, chained: false, wall: null, initialRecipe: JSON.stringify(me.spells[0]) };
+    forged: false, connected: false, orbited: false, divided: false, chained: false, named: false, cried: false, initName: me.spells[0].customName || '',
+    wall: null, initialRecipe: JSON.stringify(me.spells[0]) };
   if (i === 4 && target) {
     // 弱った壁を用意し、「破壊した一撃も止まる」ことを体験できるようにする
     target.x = 170;
@@ -4925,6 +5016,8 @@ function tutorEvent(e, meId) {
   if (s0.vessel === 'orbit') s.orbited = true;
   if (s0.vessel === 'bolt' && s0.p.divide >= 2) s.divided = true;
   if (r.stages.length >= 2) s.chained = true;
+  // 名を付けた術を放った（技名を叫ぶ）
+  if (r.customName && r.customName !== s.initName) s.named = true;
 }
 function tutorTick(dt) {
   if (!tutor.on) return;
@@ -4949,6 +5042,8 @@ function renderTutor() {
   $('tutorTitle').textContent = st.title; $('tutorText').textContent = st.text;
   $('tutorKeys').innerHTML = (touchy() ? st.touch : st.keys).map(k => `<kbd>${escapeHtml(k)}</kbd>`).join('');
   $('tutorBar').style.width = `${tutor.i / (TUTOR.length - 1) * 100}%`;
+  $('tutorCries').hidden = tutor.i !== TUTOR_CRY;
+  if (tutor.i === TUTOR_CRY) { $('tutorCryWin').value = profile.cries.win; $('tutorCryDeath').value = profile.cries.death; }
   $('tutorGo').hidden = !st.last;
   $('tutorSkip').textContent = st.last ? L('修練場に残る') : L('手ほどきを終える');
   if (st.last) { profile.tutorial = true; saveProfile(); }
@@ -4973,7 +5068,7 @@ function endTutor(done) {
   tutor.on = false; $('tutor').hidden = true;
   document.body.classList.remove('prima-tutorial');
   if (wasOn) { restoreDojo(tutor.rocks); tutor.rocks = null; }
-  if (done) { profile.tutorial = true; saveProfile(); }
+  if (done) { profile.tutorial = true; saveProfile(); track('tutorial_done'); }
   syncWelcome();
 }
 // ─── 見て学ぶ：修練場で術を自動で放ち、場面ごとに説明する実演。操作は要らない ───
@@ -5101,6 +5196,9 @@ function endDemo() {
 }
 // ─── スペシャルステージ：位階ポイントが節目に達すると、その場で突然「演算の間」へ引き込まれる ───
 let specialT = 0, quitT = 0, winT = 0;
+// 入場演出：暗闇から始まり、演算体の名が浮かぶ。hush 秒の無音のあとにボス曲が静かに立ち上がる
+const BOSS_INTRO = { dur: 5, hush: 1.6, cover: 2.2, title: [1.0, 1.9, 3.8, 4.8] };
+let bossIntroT = 0;
 const nextSpecialAt = () => profile.special.cleared < D.special.at.length ? D.special.at[profile.special.cleared] : Infinity;
 function checkSpecial() {
   if (mode !== 'play' || specialT > 0 || world.room.practice || world.room.special || tutor.on) return;
@@ -5132,6 +5230,7 @@ function specialLost() {
 function specialWon() {
   profile.special.cleared = Math.min(D.special.at.length, profile.special.cleared + 1);
   winT = 5;
+  bgm.hush = true;
   saveProfile();
   flashScreen('#e6d9ff', 0.6);
   toast(L('演算体は沈黙した'), profile.special.cleared >= D.special.at.length ? L('すべての演算の間を越えた。黒曜の紋をまとう') : L('黒曜の紋が刻まれた。次の節目で、また観測される'));
@@ -5169,6 +5268,7 @@ function heroDown(e) {
     const tier = D.tiers[S.tierOf(profile.points)];
     $('deathBy').innerHTML = e.killerName ? L('{0} に散らされた', `<b>${escapeHtml(e.killerName)}</b>`) : L('結界の外で構造が崩れた');
     $('deathCry').textContent = e.deathCry ? `「${e.deathCry}」` : '';
+    syncCries('');
     $('dScore').textContent = fmt(me.peak);
     $('dPlace').textContent = L('{0}位', res ? res.place : '–');
     $('dKills').textContent = me.kills;
@@ -5181,6 +5281,7 @@ function heroDown(e) {
     // 演算の間で散ったときの救済：同じ演算体にすぐ再び挑める（位階は0のまま）
     $('rematchBtn').hidden = !special;
     $('death').hidden = false;
+    track('death');
     deathReady = true;
     (special ? $('rematchBtn') : $('againBtn')).focus();
   }, 2300);
@@ -5218,7 +5319,7 @@ function toLobby() {
 let last = 0, lobbyT = 0, spectate = null, clock = 0, debugZoom = 1;
 // 1フレームの例外でゲームを止めない。先に次の描画を予約し、例外は一度だけ知らせる
 let crashed = false;
-const perf = { t: 0, n: 0, done: false };
+const perf = { t: 0, n: 0, done: false, froze: false };
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.max(0, (now - (last || now)) / 1000), dt = Math.min(0.05, raw);
@@ -5226,10 +5327,15 @@ function frame(now) {
   try { tick(dt); } catch (err) {
     if (!crashed) { crashed = true; console.error(err); toast(L('表示で問題が起きた'), L('このまま遊べるが、続くときは再読み込みしてほしい')); }
   }
+  // 計測：戦闘中に1コマ0.5秒以上止まったことが一度でもあるか（端末はスマホ m／パソコン d の二種だけ）
+  if (mode === 'play' && !perf.froze && raw >= 0.5 && raw < 10 && !document.hidden) { perf.froze = true; track(touchy() ? 'freeze_m' : 'freeze_d'); }
   // 重い端末：戦闘中の平均が 36fps を下回ったら、光のにじみを一度だけ自動で切る
   if (mode === 'play' && !perf.done && raw < 0.5) {
     perf.t += raw; perf.n++;
     if (perf.t > 5) {
+      // 計測：最初の5秒の1コマの平均を4段階に分けて数える（自動で軽くする前の値）
+      const ms = perf.t / perf.n * 1000;
+      track(`perf_${touchy() ? 'm' : 'd'}_${ms < 20 ? 'fast' : ms < 34 ? 'ok' : ms < 60 ? 'slow' : 'bad'}`);
       if (perf.t / perf.n > 1 / 36 && profile.bloom && !LOW) { profile.bloom = false; saveProfile(); toast(L('光のにじみを切った'), L('動きが重かったため。設定で戻せる')); }
       // それでも重い（平均 40fps を下回る）なら、画質を「軽い」に落とす
       else if (perf.t / perf.n > 1 / 40 && !LOW && (profile.quality || 'auto') === 'auto') { perfLow = true; applyQuality(); toast(L('画質を軽くした'), L('動きが重かったため。設定で戻せる')); }
@@ -5246,7 +5352,7 @@ document.addEventListener('visibilitychange', () => {
     if (audio.ctx && audio.ctx.suspend) audio.ctx.suspend();
   } else if (audio.ctx) {
     audio.ctx.resume();
-    if (bgm.set && profile.bgm) { const p = bgmEls[bgm.cur].play(); if (p && p.catch) p.catch(() => {}); }
+    if (bgm.set && profile.bgm && bgm.wait <= 0) { const p = bgmEls[bgm.cur].play(); if (p && p.catch) p.catch(() => {}); }
   }
 });
 function tick(dt) {
@@ -5266,6 +5372,7 @@ function tick(dt) {
   if (quitT > 0) quitT -= dt;
   checkSpecial();
   if (specialT > 0) { specialT -= dt; if (specialT <= 0) startSpecial(); }
+  if (bossIntroT > 0) bossIntroT = mode === 'play' ? bossIntroT - dt : 0;
   if (winT > 0) { winT -= dt; if (winT <= 0) { winT = 0; world = worldFor(profile.room); toLobby(); } }
   updateFx(dt);
   updateSpeech(dt);
@@ -5318,5 +5425,5 @@ if (window.PRIMA_AUTO) window.PRIMA_AUTO.attach({ join, leave, toLobby, L, unloc
 syncWelcome();
 requestAnimationFrame(frame);
 // 開発用：URL の末尾が #debug のときだけ内部を触れる
-if (location.hash === '#debug') window.__prima = { tick, join, leave, openForge, closeForge, get world() { return world; }, get mode() { return mode; }, keys, mouse, decals, parts, bubbles, profile, set zoom(v) { debugZoom = v; } };
+if (location.hash === '#debug') window.__prima = { tick, join, leave, openForge, closeForge, get world() { return world; }, get mode() { return mode; }, keys, mouse, decals, parts, bubbles, profile, cam, selectSlot, toLobby, get vw() { return vw; }, get vh() { return vh; }, set zoom(v) { debugZoom = v; } };
 })();
