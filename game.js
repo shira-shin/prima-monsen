@@ -332,7 +332,7 @@ const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'Arro
 const canForge = () => mode !== 'play' || (world && world.room.practice);
 window.addEventListener('keydown', e => {
   // ボタンのEnter・Spaceは、そのボタンを押す。ロビー入場や回避で横取りしない
-  if (document.activeElement?.tagName === 'BUTTON' && ['Enter', 'Space'].includes(e.code)) return;
+  if (['BUTTON', 'A'].includes(document.activeElement?.tagName) && ['Enter', 'Space'].includes(e.code)) return;
   if (typing()) { if (e.key === 'Enter' && mode === 'lobby' && document.activeElement === $('nameInput')) { e.preventDefault(); join(); } return; }
   unlockAudio();
   if (e.repeat && !MOVE_KEYS.includes(e.code)) return;

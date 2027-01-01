@@ -588,6 +588,9 @@ button { cursor: pointer; }
 .entry-actions .join { flex-wrap: wrap; row-gap: 4px; text-align: center; letter-spacing: .06em; font-size: clamp(19px, 5.4vw, 24px); }
 .entry-actions .join.ghost { font-size: 16px; padding-block: 10px 9px; }
 .join.ghost { background: transparent; color: var(--bone); border: 1px solid var(--bone); font-size: 16px; letter-spacing: .06em; }
+a.join { text-decoration: none; }
+/* 3D版はマウスとキーボードが要るので、指だけの端末には出さない */
+@media (hover: none) and (pointer: coarse) { #enter3d { display: none; } }
 .join.ghost:hover { background: rgba(236, 230, 216, .08); }
 .practice {
   position: absolute; left: 50%; top: max(16px, env(safe-area-inset-top, 0px)); transform: translateX(-50%);
