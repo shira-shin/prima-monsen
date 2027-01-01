@@ -1,7 +1,7 @@
 // PRIMA 3D：一人称の紋戦。戦いの計算は 2D 版と同じ sim.js、ここは「見る・編む・放つ・聞く」を受け持つ
 import { THREE, D, SIM, S, TAU, V, U, rnd, clamp, damp, col, PCOL } from './common.js';
 import { World } from './world.js'; import { FX, T } from './fx.js'; import { Post } from './post.js'; import { Mage, Boss } from './mages.js'; import { Hands } from './hands.js'; import { Avatar } from './avatar.js'; import { Debris } from './debris.js'; import { createMatter } from './matter.js'; import { Spells } from './spells.js'; import { Audio3 } from './audio.js'; import { Hud } from './hud.js';
-import { Weave, FIRST, PK, VK } from './weave-core.js'; import { Affinity, tuneAffinity } from './affinity.js'; import { Guard, GUARD as GD, reforge } from './guard.js'; import { Shell } from './shatter.js';
+import { Weave, FIRST, PK, VK } from './weave-core.js'; import { Affinity, tuneAffinity } from './affinity.js'; import { Guard, GUARD as GD, reforge } from './guard.js'; import { Shell } from './shatter.js'; import { QUAL, TIERS, LEAN, ratio, Governor, bench } from './perf.js'; import { NOISE } from './common.js';
 const $ = s => document.querySelector(s);
 // ─── 3D版だけの調整（この画面のメモリの中だけ。2D版のファイルは変わらない） ───
 D.WORLD.mp.regen = 9;
@@ -12,18 +12,15 @@ Object.assign(D.craft.wind, { base: .30, min: .36, perCost: .0115 }); D.WORLD.ca
 Object.assign(D.WORLD.cruel.finish, { mul: 1.1 }); Object.assign(D.WORLD.cruel.bleed, { perSec: .006 }); D.WORLD.cruel.noRegen = 0; Object.assign(D.WORLD.regen, { delay: 4, perSec: .05 }); Object.assign(D.WORLD.bot, { levelMin: 1, levelMax: 4 }); D.WORLD.death.killerHeal = .4; const GUARD = .5;
 tuneAffinity(D); const affinity = new Affinity(D, SIM), guard = new Guard();
 D.rooms.fall = { name: '星墜ちの儀式場', note: '', R: 1500, bots: 8, motes: 420, springs: 3, rocks: 13 };
-const QUAL = {
-  low: { tex: 512, shadow: 1024, refl: 512, msaa: 0, particles: 7000, fx: .5, bloom: .42, dpr: .8 },
-  mid: { tex: 1024, shadow: 2048, refl: 768, msaa: 4, particles: 14000, fx: .8, bloom: .46, dpr: 1 },
-  high: { tex: 2048, shadow: 2048, refl: 1280, msaa: 4, particles: 22000, fx: 1, bloom: .48, dpr: 1.5 }
-};
-const SAVE = 'prima3d', save = Object.assign({ name: '', ink: 'blue', slots: FIRST, view: 'third', sfx: .9, bgm: .35, sens: 1, quality: 'high', voice: false, calm: false, learned: false, track: '', best: 0, stage: 0 }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const SAVE = 'prima3d', save = Object.assign({ name: '', ink: 'blue', slots: FIRST, view: 'third', sfx: .9, bgm: .35, sens: 1, quality: 'high', auto: true, cap: 'high', voice: false, calm: false, learned: false, track: '', best: 0, stage: 0 }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const keep = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* 保存できない環境 */ } };
-if (!QUAL[save.quality]) save.quality = 'high'; if (save.view !== 'first') save.view = 'third'; if (!D.inks[save.ink]) save.ink = 'blue';
-const Q = QUAL[save.quality], hud = new Hud(), audio = new Audio3(); audio.vol.sfx = save.sfx; audio.vol.bgm = save.bgm;
+if (!QUAL[save.quality]) save.quality = 'high'; if (!QUAL[save.cap]) save.cap = 'high'; if (save.view !== 'first') save.view = 'third'; if (!D.inks[save.ink]) save.ink = 'blue';
+const hud = new Hud(), audio = new Audio3(); audio.vol.sfx = save.sfx; audio.vol.bgm = save.bgm;
 
 let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $('#view'), powerPreference: 'high-performance' }); } catch (e) { $('#fail').hidden = false; $('#fail').textContent = 'この環境では3D（WebGL2）を開けません。ブラウザのハードウェアアクセラレーションを有効にしてください。'; throw e; }
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false; renderer.setPixelRatio(1);
+// 画質：自動なら、起動時の力試しと、前に遊んだときの重さから選ぶ
+let benchMs = 0; const tier = save.auto ? (benchMs = bench(THREE, renderer, NOISE), TIERS[Math.min(TIERS.indexOf(save.cap), benchMs > 14 ? 0 : benchMs > 5 ? 1 : 2)]) : save.quality, Q = QUAL[tier], gov = save.auto ? new Governor() : null; let lean = LEAN[0], nDraw = 0;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(72, 1, .045, 900); cam.rotation.order = 'YXZ';
 const world = new World(renderer, scene, Q), fx = new FX(scene, cam, Q), post = new Post(renderer, scene, cam, fx, Q), spells = new Spells(scene, fx), weave = new Weave(); fx.debris = new Debris(scene, Q);
 spells.onStick = (p, c) => { fx.debris.burst(p, 9, { speed: 3.6, up: 1.5, size: .13 }); fx.burst(p, c, 14, { speed: 5, up: 1.2, size: .03, grav: 7 }); fx.shake(p, .16); audio.play('steel', p, { v: .6, gap: .05, file: 'stick' }); audio.play('stone', p, { v: .4, gap: .08 }); };
@@ -62,8 +59,11 @@ function runCalls(dt) { for (const c of calls) if ((c.t -= dt) <= 0) { const p =
 let farT = 14;
 const BOSS_HP = 1.3, BOSS_MP = 7; // 一人で向き合う山場なので、演算体を固くする（3D版だけ）
 let hands = null, avatar = null, vb = 0, lagX = 0, lagY = 0, camD = 3.6, hush = 0, lastAct = -9, lastKey = 0, stopT = 0, near = new Set(), w = null, hero = null, mode = 'load', mages = new Map(), yaw = 0, pitch = 0, look = { x: 0, y: 0 }, fire = false, ts = 1, tsHold = 0, slot = -1, hurt = 0, dead = 0, fade = 1, fadeTo = 1, zoom = 0, bob = 0, step = 0, low = 0, tags = new Map(), info = { over: 0, cost: 0 }, run = null, lesson = null, held = {}, tombs = [], kick = 0, last = 0, clock = 0, bossDue = 0, eyeH = 1.62, tap = -1, lastTouch = 0;
-function resize() { const r = Math.min(devicePixelRatio || 1, 2) * (Q.dpr > 1 ? Math.min(1, Q.dpr / (devicePixelRatio || 1)) : Q.dpr), a = innerWidth || 1280, b = innerHeight || 720; renderer.setSize(a * r | 0, b * r | 0, false); cam.aspect = a / b; cam.updateProjectionMatrix(); post.size(a * r | 0, b * r | 0); }
+function resize() { const a = innerWidth || 1280, b = innerHeight || 720, r = ratio(Q, lean, a, b, devicePixelRatio); renderer.setSize(a * r | 0, b * r | 0, false); cam.aspect = a / b; cam.updateProjectionMatrix(); post.size(a * r | 0, b * r | 0); }
 addEventListener('resize', resize); resize();
+// 重ければ、遊んでいる間に静かに下げる。下げ切っても足りない端末は、次に開いたとき一つ下の画質から始める
+function setLean(lv) { lean = LEAN[lv]; post.u1.uN.value = Math.min(Q.fog, lean.fog); resize(); if (lv >= 3 && tier !== 'low') { save.cap = TIERS[TIERS.indexOf(tier) - 1]; keep(); } }
+function watch(ms) { if (gov && !document.hidden && $('#loading').hidden && (mode === 'play' || mode === 'title') && gov.feed(ms)) setLean(gov.lv); }
 
 // ─── 場面 ───
 const inkHex = () => D.inks[save.ink].hex;
@@ -257,7 +257,9 @@ function play(raw, dt) {
 }
 function draw(raw) {
   const u = post.u2; hurt = Math.max(0, hurt - raw * 1.9); u.uHurt.value = hurt; u.uLow.value = low; u.uDead.value = dead; u.uW.value = Math.min(.9, fx.white); u.uZoom.value = clamp(zoom, 0, 1); u.uFade.value = fade; renderer.info.reset();
-  const hide = [fx.P.mesh]; if (hands) hide.push(hands.g); world.reflect(cam, hide); post.render(raw);
+  const hide = [fx.P.mesh]; if (hands) hide.push(hands.g); const every = Math.max(Q.every, lean.every), n = nDraw++; renderer.shadowMap.autoUpdate = false;
+  // 反射と影は、軽い画質では交互に描く。どちらも描いた時の行列を覚えているので、ずれない
+  if (n < 2 || n % every === 0) world.reflect(cam, hide); if (n < 2 || every === 1 || n % every === 1) renderer.shadowMap.needsUpdate = true; post.render(raw);
 }
 // 初めて使う光で止まらないように、すべての効果を一度見えない所で描いておく
 function warm() {
@@ -268,10 +270,10 @@ function warm() {
   const fake = { spells: [mk('orb', 'energy'), mk('needle', 'solid'), mk('blade', 'energy'), { id: 'wo', kind: 'orbiter', x: 0, y: 0, ang: 0, size: 9, col: '#5aa9ff', look: { a: 'bind', b: 'none' } }], units: [], motes: [], strikes: [{ id: 'ws', x: 0, y: 0, r: 60, t: .1, delay: 1 }], decoys: [{ id: 'wd', x: 0, y: 0, col: '#5aa9ff' }], zones: [{ id: 'wz', kind: 'field', x: 0, y: 0, zr: 90, t: .3, life: 2, st: { p: { bind: 1, convert: 1 } }, look: { a: 'convert', b: 'bind' }, col: '#5aa9ff', barrier: true, hp: 1, max: 2 }], wards: ['solid', 'energy'].map(m => ({ id: 'ww' + m, matter: m, x: 0, y: 0, ax: -40, ay: 0, bx: 40, by: 0, len: 80, hp: 5, max: 9, col: '#5aa9ff', look: { a: 'bind' } })) };
   spells.step(fake, .016, 1, () => true, () => null, 0); cam.position.set(0, 3, 14); cam.lookAt(0, 2, 0); cam.updateMatrixWorld(true); fx.update(.016); draw(.016); spells.reset(); bm.free(); av.free(); cam.remove(h.g); for (const e of fx.list) e.t = e.life; fx.update(.016); fx.trauma = fx.white = fx.flashV = 0; for (const d of fx.decals) d.material.uniforms.uK.value = 2; for (const t of tombs) world.root.remove(t); tombs = []; const q0 = fx.P.a[3]; for (let i = 0; i < fx.P.n; i++) q0.array[i * 4] = -99; q0.clearUpdateRanges(); q0.needsUpdate = true; clearWorld();
 }
-const P3 = window.P3 = { auto: false, free: false, errors: [], get w() { return w; }, get hero() { return hero; }, get mode() { return mode; }, weave, fx, hud, audio, cam, world, post, spells, renderer, save, mages, get hands() { return hands; }, begin, add, vessel, chain, recallSlot, toBoss, look(a, b) { yaw = a; pitch = b; }, fire(v) { fire = v; }, get info() { return info; }, get avatar() { return avatar; }, setView, guard, affinity, sync, callBack, sizeUp: resize_, held,
+const P3 = window.P3 = { auto: false, free: false, errors: [], get w() { return w; }, get hero() { return hero; }, get mode() { return mode; }, weave, fx, hud, audio, cam, world, post, spells, renderer, save, mages, get hands() { return hands; }, begin, add, vessel, chain, recallSlot, toBoss, look(a, b) { yaw = a; pitch = b; }, fire(v) { fire = v; }, get info() { return info; }, get avatar() { return avatar; }, setView, guard, affinity, sync, callBack, sizeUp: resize_, held, gov, tier, benchMs, Q, setLean, get lean() { return lean; },
   // 検証用：表示が隠れていても決まった刻みで進める
   run(n, dt = 1 / 60) { P3.manual = true; const t0 = performance.now(); for (let i = 0; i < n; i++) frame(last + dt * 1000, dt); return (performance.now() - t0) / n; } };
-renderer.setAnimationLoop(t => { if (!P3.manual) frame(t); });
+let lastT = 0; renderer.setAnimationLoop(t => { if (P3.manual) return; watch(t - lastT); lastT = t; frame(t); });
 
 // ─── 入口 ───
 $('#inks').innerHTML = D.inkOrder.map(k => `<button role="radio" style="--c:${D.inks[k].hex}" data-k="${k}" aria-label="${D.inks[k].name}" aria-checked="${k === save.ink}"></button>`).join('');
@@ -280,6 +282,6 @@ let sound = null; const wake = async () => { if (sound) return sound; $('#entry'
 function note2() { $('#sfxNote').textContent = audio.nFiles ? `録音の効果音 ${audio.nFiles} 個を重ねています` : /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '3d/sfx に効果音ラボの音を置くと、重ねて鳴ります' : ''; }
 $('#start').onclick = async () => { lock(); await wake(); begin(save.learned ? 'arena' : 'lesson'); }; $('#lesson').onclick = async () => { lock(); await wake(); begin('lesson'); };
 $('#again').onclick = () => { audio.muffle(false); begin('arena'); }; $('#resume').onclick = () => pause(false); $('#leave').onclick = () => { $('#pause').hidden = true; hud.show(false); audio.muffle(false); audio.music('opening'); if (hands) { hands.mount(null); hands.g.visible = false; } post.u2.uHush.value = 0; hero = null; run = null; dead = 0; low = 0; bossDue = 0; fadeTo = 1; ts = 1; lesson = null; makeWorld('fall'); mode = 'title'; $('#title').hidden = false; };
-$('#vSfx').value = save.sfx; $('#vBgm').value = save.bgm; $('#sens').value = save.sens; $('#quality').value = save.quality; $('#voice').checked = save.voice; $('#viewSel').value = save.view; $('#viewSel').onchange = e => setView(e.target.value); $('#calm').checked = save.calm; const calm = () => { fx.calm = save.calm ? .25 : 1; }; calm(); $('#calm').onchange = e => { save.calm = e.target.checked; calm(); keep(); };
-$('#vSfx').oninput = e => { audio.vol.sfx = save.sfx = +e.target.value; audio.setVol(); keep(); }; $('#vBgm').oninput = e => { audio.vol.bgm = save.bgm = +e.target.value; audio.setVol(); keep(); }; $('#sens').oninput = e => { save.sens = +e.target.value; keep(); }; $('#voice').onchange = e => { save.voice = e.target.checked; keep(); }; $('#quality').onchange = e => { save.quality = e.target.value; keep(); location.reload(); };
+$('#vSfx').value = save.sfx; $('#vBgm').value = save.bgm; $('#sens').value = save.sens; $('#quality').value = save.auto ? 'auto' : save.quality; $('#quality').options[0].textContent = save.auto ? `自動（いまは${{ low: '軽い', mid: '標準', high: '最高' }[tier]}）` : '自動'; $('#voice').checked = save.voice; $('#viewSel').value = save.view; $('#viewSel').onchange = e => setView(e.target.value); $('#calm').checked = save.calm; const calm = () => { fx.calm = save.calm ? .25 : 1; }; calm(); $('#calm').onchange = e => { save.calm = e.target.checked; calm(); keep(); };
+$('#vSfx').oninput = e => { audio.vol.sfx = save.sfx = +e.target.value; audio.setVol(); keep(); }; $('#vBgm').oninput = e => { audio.vol.bgm = save.bgm = +e.target.value; audio.setVol(); keep(); }; $('#sens').oninput = e => { save.sens = +e.target.value; keep(); }; $('#voice').onchange = e => { save.voice = e.target.checked; keep(); }; $('#quality').onchange = e => { save.auto = e.target.value === 'auto'; save.cap = 'high'; if (!save.auto) save.quality = e.target.value; keep(); location.reload(); };
 hud.show(false); setTimeout(() => { $('#loading i').style.width = '40%'; makeWorld('fall'); warm(); makeWorld('fall'); mode = 'title'; $('#loading').hidden = true; $('#entry').hidden = false; P3.ready = true; }, 60);

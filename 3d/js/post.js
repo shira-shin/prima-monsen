@@ -10,14 +10,15 @@ export class Post {
     this.a = new THREE.WebGLRenderTarget(4, 4, o); this.b = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }); this.c = this.b.clone();
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), q.bloom, .72, .82); this.bloom.renderToScreen = false;
     const v4 = n => Array.from({ length: n }, () => new THREE.Vector4());
-    this.u1 = { tS: { value: this.a.texture }, tD: { value: this.a.depthTexture }, uIPV: { value: new THREE.Matrix4() }, uCam: { value: V() }, uLP: { value: fx.lp }, uLC: { value: fx.lc }, uT: U.t, uF: U.flash, uSh: { value: v4(4) }, uAsp: { value: 1 }, uMist: { value: 1 } };
-    this.q1 = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VS, uniforms: this.u1, depthTest: false, depthWrite: false, fragmentShader: `uniform sampler2D tS,tD;uniform mat4 uIPV;uniform vec3 uCam,uLP[10],uLC[10];uniform float uT,uF,uAsp,uMist;uniform vec4 uSh[4];varying vec2 vU;${NOISE}
+    this.u1 = { tS: { value: this.a.texture }, tD: { value: this.a.depthTexture }, uIPV: { value: new THREE.Matrix4() }, uCam: { value: V() }, uLP: { value: fx.lp }, uLC: { value: fx.lc }, uT: U.t, uF: U.flash, uSh: { value: v4(4) }, uAsp: { value: 1 }, uMist: { value: 1 }, uN: { value: q.fog } };
+    const NL = fx.lp.length;
+    this.q1 = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VS, uniforms: this.u1, depthTest: false, depthWrite: false, fragmentShader: `uniform sampler2D tS,tD;uniform mat4 uIPV;uniform vec3 uCam,uLP[${NL}],uLC[${NL}];uniform int uN;uniform float uT,uF,uAsp,uMist;uniform vec4 uSh[4];varying vec2 vU;${NOISE}
      void main(){vec2 uv=vU;for(int i=0;i<4;i++){vec2 d=(vU-uSh[i].xy)*vec2(uAsp,1.);float l=length(d);float r=uSh[i].z;if(uSh[i].w!=0.)uv-=normalize(d+1e-5)/vec2(uAsp,1.)*uSh[i].w*exp(-((l-r)*(l-r))/((.03+r*.16)*(.03+r*.16)));}
       uv=clamp(uv,.001,.999);vec3 c=texture2D(tS,uv).rgb;c=min(max(c,0.),vec3(60.));float dp=texture2D(tD,uv).r;
       vec4 w=uIPV*vec4(uv*2.-1.,dp*2.-1.,1.);vec3 rd=w.xyz/w.w-uCam;float dist=min(length(rd),240.);rd=normalize(rd);
-      vec3 sc=vec3(0.);for(int i=0;i<10;i++){vec3 L=uLP[i]-uCam;float b=dot(L,rd),h=sqrt(max(dot(L,L)-b*b,0.)+.25);sc+=uLC[i]*(atan((dist-b)/h)+atan(b/h))/h;}
+      vec3 sc=vec3(0.);for(int i=0;i<${NL};i++){vec3 L=uLP[i]-uCam;float b=dot(L,rd),h=sqrt(max(dot(L,L)-b*b,0.)+.25);sc+=uLC[i]*(atan((dist-b)/h)+atan(b/h))/h;}
       sc*=.00056;sc/=1.+max(max(sc.r,sc.g),sc.b)*1.1;
-      float j=h21(gl_FragCoord.xy+fract(uT)*91.),ac=0.;float mx=min(dist,46.);for(int i=0;i<9;i++){float t=pow((float(i)+j)/9.,1.6)*mx;vec3 p=uCam+rd*t;float dn=exp(-max(p.y,0.)*1.25)*smoothstep(.36,.78,fbm2(p.xz*.16+vec2(uT*.05,uT*.03))+.12*vn2(p.xz*.9-uT*.2));ac+=dn*mx*.0075;}
+      float j=h21(gl_FragCoord.xy+fract(uT)*91.),ac=0.;float mx=min(dist,46.);float fn=float(uN);for(int i=0;i<9;i++){if(i>=uN)break;float t=pow((float(i)+j)/fn,1.6)*mx;vec3 p=uCam+rd*t;float dn=exp(-max(p.y,0.)*1.25)*smoothstep(.36,.78,fbm2(p.xz*.16+vec2(uT*.05,uT*.03))+.12*vn2(p.xz*.9-uT*.2));ac+=dn*mx*.0675/fn;}
       float m=(1.-exp(-ac*1.5))*uMist;c=mix(c,vec3(.050,.062,.105)*(1.+uF*7.)+sc*2.6,m*.72);c+=sc;
       gl_FragColor=vec4(c,1.);}` }));
     // uAd：眩しい所だけ瞳を絞る。至近で術が重なっても、白く潰れず色と輪郭が残る

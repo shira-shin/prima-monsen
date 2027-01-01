@@ -51,12 +51,11 @@ class Particles {
   }
 }
 
-const NL = 10;
 export class FX {
   constructor(scene, camera, q) {
     this.scene = scene; this.camera = camera; this.q = q; this.list = []; this.P = new Particles(scene, q.particles); this.shocks = []; this.trauma = 0; this.white = 0; this.flashV = 0; this.calm = 1;
     this.lights = []; this.want = []; this.lp = []; this.lc = [];
-    for (let i = 0; i < NL; i++) { const l = new THREE.PointLight(0xffffff, 0, 34, 1.8); scene.add(l); this.lights.push(l); this.lp.push(V()); this.lc.push(V()); }
+    for (let i = 0; i < q.lights; i++) { const l = new THREE.PointLight(0xffffff, 0, 34, 1.8); scene.add(l); this.lights.push(l); this.lp.push(V()); this.lc.push(V()); }
     this.decals = []; this.dg = new THREE.PlaneGeometry(2, 2); this.dg.rotateX(-Math.PI / 2);
     this.sph = new THREE.SphereGeometry(1, 40, 28); this.cyl = new THREE.CylinderGeometry(1, 1, 1, 36, 40, true); this.cyl.rotateX(Math.PI / 2); this.cyl.translate(0, 0, .5);
     this.tmp = V(); this.tmp2 = V();
@@ -76,7 +75,7 @@ export class FX {
     const c = this.camera.position;
     for (const w of this.want) w.s = w.i / (18 + (w.x - c.x) ** 2 + (w.y - c.y) ** 2 + (w.z - c.z) ** 2);
     this.want.sort((a, b) => b.s - a.s);
-    for (let i = 0; i < NL; i++) { const l = this.lights[i], w = this.want[i]; if (w) { l.position.set(w.x, w.y, w.z); l.color.copy(w.c); l.intensity = w.i; l.distance = w.r; this.lp[i].set(w.x, w.y, w.z); const n = clamp((Math.hypot(w.x - c.x, w.y - c.y, w.z - c.z) - .7) / 5, .03, 1) * w.i; this.lc[i].set(w.c.r * n, w.c.g * n, w.c.b * n); } else { l.intensity = 0; this.lc[i].set(0, 0, 0); } }
+    for (let i = 0; i < this.lights.length; i++) { const l = this.lights[i], w = this.want[i]; if (w) { l.position.set(w.x, w.y, w.z); l.color.copy(w.c); l.intensity = w.i; l.distance = w.r; this.lp[i].set(w.x, w.y, w.z); const n = clamp((Math.hypot(w.x - c.x, w.y - c.y, w.z - c.z) - .7) / 5, .03, 1) * w.i; this.lc[i].set(w.c.r * n, w.c.g * n, w.c.b * n); } else { l.intensity = 0; this.lc[i].set(0, 0, 0); } }
     this.want.length = 0;
     for (const d of this.decals) d.material.uniforms.uK.value += dt / d.userData.life;
     this.trauma = Math.max(0, this.trauma - dt * 1.5); this.white = Math.max(0, this.white - dt * 3.2);
