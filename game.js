@@ -15,6 +15,8 @@ const $ = id => document.getElementById(id);
 const hex = k => typeof k === 'string' && k[0] === '#' ? k : (D.inks[k] || D.inks.pink).hex;
 const TAU = Math.PI * 2;
 const hyp = Math.hypot;
+// 3D版が術式台だけを借りて開くとき（index.html#forge=枠の番号 を枠の中で開く）。戦場・音・計測は動かさず、閉じたら親の画面へ知らせる
+const EMBED = /^#forge=[0-3]$/.test(location.hash) && window.parent !== window;
 // ─── 言語：日本語・English・中文・한국어 ───
 // 保存の lang（'auto' か言語のキー）→ ブラウザの言語の順で決める。対応しない言語は英語。
 // lang.js（window.PRIMA_LANG）の data を D に重ね（術・現象・流派・台詞などの名前と説明）、ui は日本語の文をキーにした訳の表
@@ -117,6 +119,7 @@ function saveProfile() {
 const SEEN_KEY = 'prima-seen';
 const STATS_URL = 'https://synaverse-prima.synaverse.workers.dev/e';
 function track(name) {
+  if (EMBED) return;
   try {
     const host = location.hostname;
     if (!/(^|\.)(workers\.dev|itch\.zone)$/.test(host) || !navigator.sendBeacon) return;
@@ -1012,6 +1015,7 @@ function updateFx(dt) {
 // 効果音はその場で合成する。すべて残響（石の広間の響き）を通し、画面の左右に定位させる。原理ごとに音色が違う
 const audio = { ctx: null, master: null, bus: null, verb: null, noise: null, shaper: null, out: null, last: {} };
 function unlockAudio() {
+  if (EMBED) return;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   if (!audio.ctx) {
@@ -4602,7 +4606,7 @@ function buildForge() {
   };
   $('forge').addEventListener('mouseover', help);
   $('forge').addEventListener('focusin', help);
-  $('fTry').addEventListener('click', () => { const slot = forge.slot; closeForge(); if (!(mode === 'play' && world.room.practice)) join('dojo'); selectSlot(slot); });
+  $('fTry').addEventListener('click', () => { const slot = forge.slot; closeForge(true); if (EMBED) return; if (!(mode === 'play' && world.room.practice)) join('dojo'); selectSlot(slot); });
 }
 function loadPreset(key) {
   forge.draft[forge.slot] = S.normRecipe(D.presets[key].r);
@@ -4722,7 +4726,7 @@ function openForge(slot = 0) {
   renderForge();
   $('forgeClose').focus();
 }
-function closeForge() {
+function closeForge(tryIt = false) {
   if (!forge.open) return;
   forge.open = false;
   // 手ほどきの実験用レシピを、保存した持ち術へ書き込まない
@@ -4730,6 +4734,7 @@ function closeForge() {
   $('forge').hidden = true;
   if (tutor.on && tutor.s) tutor.s.forged = JSON.stringify(forge.draft[0]) !== tutor.s.initialRecipe;
   syncLoadout();
+  if (EMBED) { window.parent.postMessage({ prima: 'forge', slot: forge.slot, try: tryIt === true }, location.origin); return; }
   const me = world && S.hero(world);
   if (mode === 'play' && me && me.alive && world.room.practice) { me.spells = forge.draft.map(r => S.normRecipe(r)); barKey = ''; me.casting = null; }
 }
@@ -5324,6 +5329,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.max(0, (now - (last || now)) / 1000), dt = Math.min(0.05, raw);
   last = now;
+  if (EMBED) { clock += dt; drawPreview(clock); updateSpeech(dt); return; }
   try { tick(dt); } catch (err) {
     if (!crashed) { crashed = true; console.error(err); toast(L('表示で問題が起きた'), L('このまま遊べるが、続くときは再読み込みしてほしい')); }
   }
@@ -5418,11 +5424,12 @@ function syncRoomCounts() {
   }
 }
 // 選んでいない部屋も裏で進める（ロビーに戻ったとき時間が流れている）
-setInterval(() => { for (const k in worlds) if (worlds[k] !== world) { for (let i = 0; i < 6; i++) S.step(worlds[k], 1 / 12); worlds[k].events.length = 0; } }, 500);
+if (!EMBED) setInterval(() => { for (const k in worlds) if (worlds[k] !== world) { for (let i = 0; i < 6; i++) S.step(worlds[k], 1 / 12); worlds[k].events.length = 0; } }, 500);
 
 buildLobby();
 if (window.PRIMA_AUTO) window.PRIMA_AUTO.attach({ join, leave, toLobby, L, unlockAudio, world: () => world });
 syncWelcome();
+if (EMBED) { document.documentElement.classList.add('forge-only'); openForge(Number(location.hash.slice(-1))); }
 requestAnimationFrame(frame);
 // 開発用：URL の末尾が #debug のときだけ内部を触れる
 if (location.hash === '#debug') window.__prima = { tick, join, leave, openForge, closeForge, get world() { return world; }, get mode() { return mode; }, keys, mouse, decals, parts, bubbles, profile, cam, selectSlot, toLobby, get vw() { return vw; }, get vh() { return vh; }, set zoom(v) { debugZoom = v; } };

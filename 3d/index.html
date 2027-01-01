@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PRIMA — 紋戦（3D）</title>
-<meta name="description" content="原理を重ねてその場で魔法を編み、魔導士の乱戦で放つ3D魔法対戦。PC のブラウザで遊べます。">
+<meta name="description" content="原理をつないで自分だけの魔法を組み、魔導士の乱戦で放つ3D魔法対戦。PC のブラウザで遊べます。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@400;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -23,8 +23,7 @@
   <div id="spellName"></div>
   <div id="guide" hidden></div>
   <div id="life"><div class="hp"><i></i><em></em></div><div class="mp"><i></i><em></em></div><p id="lv"></p></div>
-  <div id="weave"><div id="stages"></div><p id="weaveName"></p><p id="weaveInfo"></p><div id="keys"></div></div>
-  <div id="slots"></div>
+  <div id="arts"><p id="artInfo"></p><div id="slots"></div></div>
 </div>
 <div id="title" class="veil">
   <h1>PRIMA</h1><p class="sub">紋戦</p>
@@ -34,7 +33,7 @@
     <input id="heroName" maxlength="12" placeholder="名" aria-label="名" autocomplete="off" spellcheck="false">
     <div id="inks" role="radiogroup" aria-label="紋の色"></div>
     <button id="start">儀式場へ</button>
-    <button id="lesson" class="low">手ほどきを受ける</button>
+    <div class="row"><button id="craft" class="low">術式台</button><button id="practice" class="low">修練場</button><button id="lesson" class="low">手ほどき</button></div>
   </div>
 </div>
 <div id="pause" class="veil" hidden>
@@ -42,19 +41,14 @@
   <div class="cols">
     <table><tbody>
       <tr><th>マウス・WASD</th><td>視線・歩く</td></tr>
-      <tr><th>1 〜 6</th><td>原理を重ねる（三度まで）</td></tr>
-      <tr><th>Q / E</th><td>器を替える</td></tr>
-      <tr><th>ホイール</th><td>大きさ：並・大・巨（魔力を食う）</td></tr>
-      <tr><th>左クリック</th><td>放つ</td></tr>
-      <tr><th>R・右クリック</th><td>次の段をつなぐ</td></tr>
-      <tr><th>T</th><td>次の段が開く条件</td></tr>
-      <tr><th>F</th><td>合図（条件が「合図で」の時）</td></tr>
-      <tr><th>G</th><td>質：光／鋼（剣・刀・槍・斧・槌・鎌・輪・晶）</td></tr>
-      <tr><th>H</th><td>弾の軌道</td></tr>
+      <tr><th>左クリック</th><td>放つ（押し続けると放ち続ける）</td></tr>
+      <tr><th>1 〜 4・ホイール</th><td>術を持ち替える</td></tr>
+      <tr><th>Space・右クリック</th><td>かわす</td></tr>
+      <tr><th>F</th><td>合図（次の段が「合図で」開く術）</td></tr>
+      <tr><th>G</th><td>糸でつないだ術を回収し、魔力を戻す</td></tr>
+      <tr><th>T</th><td>術式台（入場前・散った後・修練場の中）</td></tr>
+      <tr><th>V</th><td>技名の声</td></tr>
       <tr><th>B</th><td>視点を替える（自分の姿／自分の目）</td></tr>
-      <tr><th>Tab</th><td>ほどく</td></tr>
-      <tr><th>Z X C V</th><td>刻んだ術を呼ぶ／長押しで刻む</td></tr>
-      <tr><th>Space</th><td>かわす</td></tr>
       <tr><th>Shift</th><td>完全障壁（魔力を食い、尽きれば砕ける）。触れる瞬間に張れば、弾を撃ち返す</td></tr>
       <tr><th>中クリック・Y</th><td>床に刺さった自分の得物を呼び、もう一度放つ</td></tr>
       <tr><th>相性</th><td>光は鋼の結界を貫く。鋼は光の結界を剥がす。同じ質は止まる</td></tr>
@@ -65,14 +59,15 @@
       <label>視線の速さ<input type="range" id="sens" min=".3" max="2.5" step=".05"></label>
       <label>視点<select id="viewSel"><option value="third">自分の姿</option><option value="first">自分の目</option></select></label>
       <label>描画<select id="quality"><option value="auto">自動</option><option value="low">軽い</option><option value="mid">標準</option><option value="high">最高</option></select></label>
-      <label>技名を声に出す<input type="checkbox" id="voice"></label>
+      <label>技名を叫ぶ<input type="checkbox" id="voice"></label>
       <label>閃光と揺れを弱める<input type="checkbox" id="calm"></label>
       <p id="sfxNote"></p>
     </div>
   </div>
   <button id="resume">戻る</button><button id="leave" class="low">儀式場を去る</button>
 </div>
-<div id="death" class="veil" hidden><h2>散華</h2><p id="deathBy"></p><p id="deathStat"></p><button id="again">ふたたび編む</button></div>
+<div id="death" class="veil" hidden><h2>散華</h2><p id="deathBy"></p><p id="deathStat"></p><button id="again">もう一度</button><button id="craft2" class="low">術式台</button></div>
+<div id="forgeFrame" hidden></div>
 <div id="fail" class="veil" hidden></div>
 <script src="../data.js"></script>
 <script src="../sim.js"></script>

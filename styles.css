@@ -414,6 +414,9 @@ button { cursor: pointer; }
 .death-cry { margin: -8px 0 0; font: 700 15px/1.5 var(--display); color: #ffc9dc; }
 
 /* ─── 術式台 ─── */
+/* 3D版が術式台だけを借りるとき：ほかの画面を出さず、背景は親の画面を透かす */
+.forge-only, .forge-only body { background: none; }
+.forge-only body > :not(.forge) { display: none !important; }
 .forge {
   position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 16px;
   background: rgba(4, 3, 7, .82); overflow-y: auto;

@@ -442,6 +442,9 @@
   <script src="lang.js"></script>
   <script src="game.js"></script>
   <!-- Cloudflare Web Analytics（来訪の数だけを数える。クッキーなし） -->
-  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "37ec800b0af04555a6522bc358af40dc"}'></script>
+  <script>
+    // 3D版が術式台だけを借りて開いたときは、来訪に数えない
+    if (!/^#forge=/.test(location.hash)) { const s = document.createElement('script'); s.type = 'module'; s.src = 'https://static.cloudflareinsights.com/beacon.min.js'; s.dataset.cfBeacon = '{"token": "37ec800b0af04555a6522bc358af40dc"}'; document.body.append(s); }
+  </script>
 </body>
 </html>

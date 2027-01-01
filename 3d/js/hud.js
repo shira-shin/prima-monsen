@@ -1,14 +1,10 @@
 // 画面の文字。必要な時だけ、必要なことだけを出す
 import { D, SIM, S, V, clamp } from './common.js';
-import { PK, ptsOf } from './weave-core.js';
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const THEN = { hit: '触れたら', end: '尽きたら', signal: '合図で' };
-const FORM = { blade: '剣', katana: '刀', spear: '槍', axe: '斧', hammer: '槌', scythe: '鎌', chakram: '輪', shard: '晶' };
 export class Hud {
   constructor() {
     this.el = $('#hud'); this.tags = new Map(); this.q = V(); this.cache = {};
-    $('#keys').innerHTML = PK.map((k, i) => `<span style="--c:${D.inks[D.principles[k].ink].hex}" title="${D.principles[k].name}"><small>${i + 1}</small>${D.principles[k].kanji}<em></em></span>`).join('');
-    this.keys = [...document.querySelectorAll('#keys span')];
+    $('#slots').innerHTML = '<p><b></b><span></span><i></i></p>'.repeat(4); this.cells = [...$('#slots').children];
   }
   set(k, v, f) { if (this.cache[k] !== v) { this.cache[k] = v; f(v); } }
   show(on) { this.el.hidden = !on; $('#tags').hidden = !on; }
@@ -16,24 +12,20 @@ export class Hud {
   notice(t, sub = '') { const e = $('#notice'); e.innerHTML = esc(t) + (sub ? `<small>${esc(sub)}</small>` : ''); this.replay(e); }
   spell(t, c) { const e = $('#spellName'); e.textContent = t; e.style.setProperty('--ink', c); this.replay(e); }
   feed(t) { const p = document.createElement('p'); p.textContent = t; const f = $('#feed'); f.append(p); while (f.children.length > 2) f.firstChild.remove(); setTimeout(() => p.remove(), 4000); }
-  // 使っていない間は、操作の欄を引っ込める
-  quiet(keys, slots) { this.set('qk', keys, v => $('#weave').classList.toggle('quiet', v)); this.set('qs', slots, v => $('#slots').classList.toggle('quiet', v)); }
-  key(i) { const e = this.keys[i]; e.classList.add('hit'); void e.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => e.classList.remove('hit'))); }
   hit(kill) { $('#hitMark').animate([{ opacity: 1, transform: `scale(${kill ? 2.1 : 1.35})`, filter: kill ? 'hue-rotate(0) drop-shadow(0 0 6px #f33)' : 'none' }, { opacity: 0, transform: 'scale(1)' }], { duration: kill ? 520 : 210 }); }
   hurt(a) { const e = $('#hurtDir'); e.style.transform = `rotate(${a}rad)`; e.animate([{ opacity: .95 }, { opacity: 0 }], { duration: 900 }); }
   guide(html) { this.set('guide', html || '', v => { const g = $('#guide'); g.hidden = !v; g.innerHTML = v; }); }
-  weave(w, hero, slot) {
-    const rec = SIM.normRecipe(w.recipe()), pts = w.points, cap = SIM.capacityOf(hero), parts = pts ? SIM.partCount(rec) : 0, cost = pts ? SIM.recipeCost(rec) : 0, mis = pts ? SIM.misfireChance(rec, hero) : 0;
-    const key = JSON.stringify([w.stages, cap, w.spent, slot]);
-    this.set('weave', key, () => {
-      $('#stages').innerHTML = w.stages.map((s, i) => `${i ? `<small>${THEN[w.stages[i - 1].then]} →</small>` : ''}<span class="st${i === w.stages.length - 1 ? ' cur' : ''}">${D.craft.vessels[s.vessel].name}${PK.filter(k => s.p[k]).map(k => `<u style="color:${D.inks[D.principles[k].ink].hex}">${D.principles[k].kanji.repeat(s.p[k])}</u>`).join('')}${w.matterOf(s) === 'solid' ? ` <small>${s.vessel === 'bolt' || s.vessel === 'orbit' ? FORM[w.shapeOf(s)] : '物'}</small>` : ''}${s.big ? ` <small>${['', '大', '巨'][s.big]}</small>` : ''}${s.path !== 'straight' ? ` <small>${D.craft.paths[s.path].name}</small>` : ''}</span>`).join('');
-      $('#weaveName').textContent = pts ? w.name() : ''; const c = w.cur.p; this.keys.forEach((e, i) => { const n = c[PK[i]] || 0; e.classList.toggle('on', n > 0); e.lastElementChild.textContent = n || ''; });
-      $('#slots').querySelectorAll('p').forEach((p, i) => p.classList.toggle('on', i === slot));
+  // 四つの枠：選んでいる術だけ明るく、魔力が足りない枠は沈み、放った直後は下の線が満ちるまで待つ
+  arts(hero, slot) {
+    const all = hero.spells.map(r => SIM.spellInfo(null, r));
+    this.cells.forEach((e, i) => {
+      const f = all[i]; this.set('a' + i, f.name + f.color, () => { e.children[0].textContent = i + 1; e.children[1].textContent = f.name; e.style.setProperty('--c', f.color); });
+      this.set('o' + i, i === slot, v => e.classList.toggle('on', v)); this.set('d' + i, hero.mp < f.cost, v => e.classList.toggle('dry', v)); this.set('c' + i, clamp(1 - hero.slotCd[i] / D.WORLD.cast.recast, 0, 1).toFixed(2), v => { e.children[2].style.transform = `scaleX(${v})`; });
     });
-    this.set('info', pts ? mis > 0 ? `重ねすぎ　暴発 ${Math.round(mis * 100)}%` : hero.mp < cost ? '魔力が足りない' : '' : '', t => { const e = $('#weaveInfo'); e.textContent = t; e.classList.toggle('over', mis > 0); });
+    const r = hero.spells[slot], cost = all[slot].cost, mis = SIM.misfireChance(r, hero), parts = SIM.partCount(r), cap = SIM.capacityOf(hero);
+    this.set('info', mis > 0 ? `制御を超えている　暴発 ${Math.round(mis * 100)}%` : hero.mp < cost ? '魔力が足りない' : '', t => { const e = $('#artInfo'); e.textContent = t; e.classList.toggle('over', mis > 0); });
     return { parts, cap, cost, over: Math.max(0, parts - cap), mis };
   }
-  slots(names) { $('#slots').innerHTML = names.map((n, i) => `<p>${esc(n)}<b>${'ZXCV'[i]}</b></p>`).join(''); this.cache.weave = null; }
   stat(u, w, info, place, tier) {
     const hp = clamp(u.hp / u.maxHp, 0, 1), mp = clamp(u.mp / SIM.maxMp(u), 0, 1);
     this.set('hp', hp.toFixed(3), v => { $('#life .hp i').style.transform = `scaleX(${v})`; $('#life .hp').classList.toggle('low', hp < .35); }); 
@@ -52,4 +44,3 @@ export class Hud {
   }
   clean(ids) { for (const [id, t] of this.tags) if (!ids.has(id)) { t.remove(); this.tags.delete(id); } }
 }
-export { THEN, ptsOf };
